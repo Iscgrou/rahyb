@@ -45,7 +45,7 @@ const Tools = () => {
   // Fetch detected tools
   const { data: tools, isLoading } = useQuery<DetectedTool[]>({
     queryKey: ['/api/tools/detected', searchQuery, selectedCategory],
-    refetchInterval: 30000,
+    refetchInterval: 120000, // Update every 2 minutes
   });
 
   // Tool scan mutation

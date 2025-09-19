@@ -42,7 +42,7 @@ const Analysis = () => {
   // Fetch recent analyses
   const { data: analyses, isLoading } = useQuery<AnalysisResult[]>({
     queryKey: ['/api/analysis/recent'],
-    refetchInterval: 5000,
+    refetchInterval: 45000, // Update every 45 seconds
   });
 
   // Analysis mutation
