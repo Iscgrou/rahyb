@@ -30,13 +30,13 @@ const Dashboard = () => {
   // Fetch dashboard metrics
   const { data: metrics, isLoading } = useQuery<DashboardMetrics>({
     queryKey: ['/api/dashboard/metrics'],
-    refetchInterval: 5000, // Update every 5 seconds
+    refetchInterval: 30000, // Update every 30 seconds
   });
 
   // Fetch recent activities
   const { data: activities } = useQuery({
     queryKey: ['/api/dashboard/activities'],
-    refetchInterval: 10000,
+    refetchInterval: 60000, // Update every minute
   });
 
   // Mock data for now
