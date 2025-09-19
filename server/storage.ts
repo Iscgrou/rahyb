@@ -26,7 +26,7 @@ import {
 } from "@shared/schema";
 import { randomUUID } from "crypto";
 import { db } from "./db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, sql } from "drizzle-orm";
 
 export interface IStorage {
   // Data Source Management methods
@@ -624,9 +624,10 @@ export class PostgresStorage implements IStorage {
 
   async updateDocument(id: string, updates: Partial<InsertDocument>): Promise<void> {
     if (!db) throw new Error("Database not available");
+    const updateData = { ...updates, updatedAt: new Date() } as any;
     await db
       .update(documents)
-      .set({ ...updates, updatedAt: new Date() })
+      .set(updateData)
       .where(eq(documents.id, id));
   }
 
@@ -694,10 +695,15 @@ export class PostgresStorage implements IStorage {
 
   async getActiveExtractionJobs(): Promise<ExtractionJob[]> {
     if (!db) throw new Error("Database not available");
-    return await db
+    const pendingJobs = await db
       .select()
       .from(extractionJobs)
-      .where(sql`${extractionJobs.status} IN ('pending', 'running')`);
+      .where(eq(extractionJobs.status, 'pending'));
+    const runningJobs = await db
+      .select()
+      .from(extractionJobs)
+      .where(eq(extractionJobs.status, 'running'));
+    return [...pendingJobs, ...runningJobs];
   }
 }
 
