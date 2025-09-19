@@ -3,7 +3,9 @@ import { createServer, type Server } from "http";
 import { WebSocketServer } from "ws";
 import { storage } from "./storage";
 import { RAHYABEngine } from "./services/rahyab-engine";
-import { insertQuerySchema } from "@shared/schema";
+import { insertQuerySchema, insertUserSchema } from "@shared/schema";
+import { authService } from "./services/auth-service";
+import { authenticateToken, optionalAuth, authRateLimit } from "./middleware/auth-middleware";
 import { z } from "zod";
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -74,6 +76,161 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     });
   };
+
+  // ===== AUTHENTICATION ROUTES =====
+
+  // User registration
+  app.post("/api/auth/register", authRateLimit(5, 15 * 60 * 1000), async (req, res) => {
+    try {
+      const result = await authService.register(req.body);
+      
+      if (result.success) {
+        res.status(201).json({
+          message: 'ثبت‌نام با موفقیت انجام شد',
+          user: result.user,
+          tokens: result.tokens
+        });
+      } else {
+        res.status(400).json({
+          error: result.error
+        });
+      }
+    } catch (error) {
+      console.error('Registration error:', error);
+      res.status(500).json({
+        error: 'خطا در ثبت‌نام. لطفاً دوباره تلاش کنید.'
+      });
+    }
+  });
+
+  // User login
+  app.post("/api/auth/login", authRateLimit(10, 15 * 60 * 1000), async (req, res) => {
+    try {
+      const { username, password } = req.body;
+      
+      console.log('Login attempt:', { username, passwordLength: password?.length });
+      
+      if (!username || !password) {
+        return res.status(400).json({
+          error: 'نام کاربری و رمز عبور الزامی است'
+        });
+      }
+
+      // Debug: Check if user exists
+      const user = await storage.getUserByUsername(username);
+      console.log('User found:', user ? 'Yes' : 'No');
+
+      const result = await authService.login(username, password);
+      
+      if (result.success) {
+        console.log('Login successful for:', username);
+        res.json({
+          message: 'ورود با موفقیت انجام شد',
+          user: result.user,
+          tokens: result.tokens
+        });
+      } else {
+        console.log('Login failed for:', username, 'Error:', result.error);
+        res.status(401).json({
+          error: result.error
+        });
+      }
+    } catch (error) {
+      console.error('Login error:', error);
+      res.status(500).json({
+        error: 'خطا در ورود. لطفاً دوباره تلاش کنید.'
+      });
+    }
+  });
+
+  // Token refresh
+  app.post("/api/auth/refresh", async (req, res) => {
+    try {
+      const { refreshToken } = req.body;
+      
+      if (!refreshToken) {
+        return res.status(400).json({
+          error: 'Refresh token is required'
+        });
+      }
+
+      const result = await authService.refreshTokens(refreshToken);
+      
+      if (result.success) {
+        res.json({
+          message: 'Token refreshed successfully',
+          tokens: result.tokens
+        });
+      } else {
+        res.status(401).json({
+          error: result.error
+        });
+      }
+    } catch (error) {
+      console.error('Token refresh error:', error);
+      res.status(500).json({
+        error: 'خطا در تمدید توکن'
+      });
+    }
+  });
+
+  // Get current user profile
+  app.get("/api/auth/profile", authenticateToken, async (req, res) => {
+    try {
+      res.json({
+        user: req.user
+      });
+    } catch (error) {
+      console.error('Profile fetch error:', error);
+      res.status(500).json({
+        error: 'خطا در دریافت اطلاعات کاربر'
+      });
+    }
+  });
+
+  // Logout (client-side token invalidation)
+  app.post("/api/auth/logout", authenticateToken, async (req, res) => {
+    try {
+      // In a production system, you would add the token to a blacklist
+      // For now, we rely on client-side token removal
+      res.json({
+        message: 'خروج با موفقیت انجام شد'
+      });
+    } catch (error) {
+      console.error('Logout error:', error);
+      res.status(500).json({
+        error: 'خطا در خروج'
+      });
+    }
+  });
+
+  // Validate token endpoint
+  app.post("/api/auth/validate", async (req, res) => {
+    try {
+      const { token } = req.body;
+      
+      if (!token) {
+        return res.status(400).json({
+          error: 'Token is required'
+        });
+      }
+
+      const verification = await authService.verifyAccessToken(token);
+      
+      res.json({
+        valid: verification.valid,
+        user: verification.user,
+        error: verification.error
+      });
+    } catch (error) {
+      console.error('Token validation error:', error);
+      res.status(500).json({
+        error: 'خطا در بررسی توکن'
+      });
+    }
+  });
+
+  // ===== QUERY ROUTES =====
 
   // Submit new query for processing
   app.post("/api/queries", async (req, res) => {
