@@ -8,16 +8,62 @@ import { z } from "zod";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   const httpServer = createServer(app);
-  const wss = new WebSocketServer({ server: httpServer });
+  const wss = new WebSocketServer({ 
+    server: httpServer,
+    path: '/ws/rahyab'
+  });
   const rahyabEngine = new RAHYABEngine();
 
-  // WebSocket for real-time processing updates
+  // WebSocket for real-time processing updates with heartbeat
   wss.on('connection', (ws) => {
     console.log('Client connected to RAH-YAB processing stream');
+    
+    // Add heartbeat properties to the WebSocket
+    (ws as any).isAlive = true;
+    
+    // Handle pong responses
+    ws.on('pong', () => {
+      (ws as any).isAlive = true;
+    });
+    
+    // Handle client messages (including ping responses)
+    ws.on('message', (message) => {
+      try {
+        const data = JSON.parse(message.toString());
+        if (data.type === 'ping') {
+          ws.send(JSON.stringify({ type: 'pong' }));
+        }
+      } catch (error) {
+        // Ignore invalid messages
+      }
+    });
     
     ws.on('close', () => {
       console.log('Client disconnected from processing stream');
     });
+    
+    ws.on('error', (error) => {
+      console.error('WebSocket error:', error);
+    });
+  });
+
+  // Heartbeat interval to detect and clean up stale connections
+  const heartbeatInterval = setInterval(() => {
+    wss.clients.forEach((ws) => {
+      if ((ws as any).isAlive === false) {
+        console.log('Terminating stale WebSocket connection');
+        return ws.terminate();
+      }
+      
+      // Mark as potentially stale and send ping
+      (ws as any).isAlive = false;
+      ws.ping();
+    });
+  }, 30000); // 30 seconds
+
+  // Clean up heartbeat interval on server shutdown
+  process.on('SIGTERM', () => {
+    clearInterval(heartbeatInterval);
   });
 
   // Broadcast processing updates to all connected clients
