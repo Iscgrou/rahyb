@@ -3,6 +3,7 @@ import puppeteer from "puppeteer";
 import { RAHYABResult, ProcessingPhase, EngineeredSolution, EvidenceDossier, RedTeamAnalysis, VisualData, VisualNode, VisualEdge } from "@shared/schema";
 import { retryManager, RetryManager } from "./retry-manager";
 import { webScraper } from "./web-scraper";
+import { cacheManager } from "./cache-manager";
 
 const ai = new GoogleGenAI({ 
   apiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || "" 

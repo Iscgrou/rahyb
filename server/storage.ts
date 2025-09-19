@@ -7,29 +7,57 @@ import {
   Source, 
   InsertSource,
   ProcessingPhase,
+  DataSource,
+  InsertDataSource,
+  Document,
+  InsertDocument,
+  ContentVersion,
+  InsertContentVersion,
+  ExtractionJob,
+  InsertExtractionJob,
   users,
   queries,
   queryResults,
-  sources
+  sources,
+  dataSources,
+  documents,
+  contentVersions,
+  extractionJobs
 } from "@shared/schema";
 import { randomUUID } from "crypto";
 import { db } from "./db";
 import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
-  // User methods
-  getUser(id: string): Promise<User | undefined>;
-  getUserById(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  // Data Source Management methods
+  createDataSource(dataSource: InsertDataSource): Promise<DataSource>;
+  getAllDataSources(): Promise<DataSource[]>;
+  getDataSource(sourceId: string): Promise<DataSource | undefined>;
+  updateDataSource(sourceId: string, updates: Partial<InsertDataSource>): Promise<void>;
+  deleteDataSource(sourceId: string): Promise<void>;
+  
+  // Document methods
+  createDocument(document: InsertDocument): Promise<Document>;
+  getDocument(id: string): Promise<Document | undefined>;
+  getDocumentsBySource(sourceId: string): Promise<Document[]>;
+  searchDocuments(query: string, filters?: { type?: string; tags?: string[] }): Promise<Document[]>;
+  updateDocument(id: string, updates: Partial<InsertDocument>): Promise<void>;
+  
+  // Content Version methods
+  createContentVersion(version: InsertContentVersion): Promise<ContentVersion>;
+  getDocumentVersions(documentId: string): Promise<ContentVersion[]>;
+  
+  // Extraction Job methods
+  createExtractionJob(job: InsertExtractionJob): Promise<ExtractionJob>;
+  getExtractionJob(jobId: string): Promise<ExtractionJob | undefined>;
+  updateExtractionJobStatus(jobId: string, status: string, metadata?: any): Promise<void>;
+  getActiveExtractionJobs(): Promise<ExtractionJob[]>;
 
-  // Query methods
+  // Legacy methods (deprecated)
   createQuery(query: InsertQuery): Promise<Query>;
   getQuery(id: string): Promise<Query | undefined>;
   getAllQueries(): Promise<Query[]>;
   updateQueryStatus(id: string, status: string): Promise<void>;
-
-  // Query result methods
   createQueryResult(queryId: string, result: {
     executiveSummary: string;
     engineeredSolution: any;
@@ -39,8 +67,6 @@ export interface IStorage {
     processingPhases: ProcessingPhase[];
   }): Promise<QueryResult>;
   getQueryResult(queryId: string): Promise<QueryResult | undefined>;
-
-  // Source methods
   createSource(source: InsertSource): Promise<Source>;
   getQuerySources(queryId: string): Promise<Source[]>;
 }
@@ -50,6 +76,10 @@ export class MemStorage implements IStorage {
   private queries: Map<string, Query> = new Map();
   private queryResults: Map<string, QueryResult> = new Map();
   private sources: Map<string, Source> = new Map();
+  private dataSources: Map<string, DataSource> = new Map();
+  private documents: Map<string, Document> = new Map();
+  private contentVersions: Map<string, ContentVersion> = new Map();
+  private extractionJobs: Map<string, ExtractionJob> = new Map();
 
   constructor() {
     // Create default user mgr/8679 synchronously
@@ -176,6 +206,179 @@ export class MemStorage implements IStorage {
     return Array.from(this.sources.values())
       .filter(source => source.queryId === queryId)
       .sort((a, b) => (b.relevanceScore || 0) - (a.relevanceScore || 0));
+  }
+
+  // Data Source Management methods
+  async createDataSource(dataSource: InsertDataSource): Promise<DataSource> {
+    const id = randomUUID();
+    const newDataSource: DataSource = {
+      id,
+      sourceId: dataSource.sourceId,
+      type: dataSource.type,
+      subtype: dataSource.subtype || null,
+      name: dataSource.name,
+      url: dataSource.url,
+      repoOwner: dataSource.repoOwner || null,
+      repoName: dataSource.repoName || null,
+      strategy: dataSource.strategy,
+      frequency: dataSource.frequency || 3600,
+      enabled: dataSource.enabled ?? true,
+      lastProcessed: dataSource.lastProcessed || null,
+      metadata: dataSource.metadata || null,
+      createdAt: new Date()
+    };
+    this.dataSources.set(id, newDataSource);
+    return newDataSource;
+  }
+
+  async getAllDataSources(): Promise<DataSource[]> {
+    return Array.from(this.dataSources.values());
+  }
+
+  async getDataSource(sourceId: string): Promise<DataSource | undefined> {
+    return Array.from(this.dataSources.values()).find(ds => ds.sourceId === sourceId);
+  }
+
+  async updateDataSource(sourceId: string, updates: Partial<InsertDataSource>): Promise<void> {
+    const dataSource = Array.from(this.dataSources.values()).find(ds => ds.sourceId === sourceId);
+    if (dataSource) {
+      Object.assign(dataSource, updates);
+      this.dataSources.set(dataSource.id, dataSource);
+    }
+  }
+
+  async deleteDataSource(sourceId: string): Promise<void> {
+    const entry = Array.from(this.dataSources.entries()).find(([_, ds]) => ds.sourceId === sourceId);
+    if (entry) {
+      this.dataSources.delete(entry[0]);
+    }
+  }
+
+  // Document methods
+  async createDocument(document: InsertDocument): Promise<Document> {
+    const id = randomUUID();
+    const newDocument: Document = {
+      id,
+      sourceId: document.sourceId,
+      documentId: document.documentId,
+      type: document.type,
+      title: document.title,
+      content: document.content || null,
+      url: document.url || null,
+      author: document.author || null,
+      tags: document.tags || [],
+      contentHash: document.contentHash,
+      version: document.version || 1,
+      publishedAt: document.publishedAt || null,
+      updatedAt: new Date(),
+      metadata: document.metadata || null
+    };
+    this.documents.set(id, newDocument);
+    return newDocument;
+  }
+
+  async getDocument(id: string): Promise<Document | undefined> {
+    return this.documents.get(id);
+  }
+
+  async getDocumentsBySource(sourceId: string): Promise<Document[]> {
+    return Array.from(this.documents.values()).filter(doc => doc.sourceId === sourceId);
+  }
+
+  async searchDocuments(query: string, filters?: { type?: string; tags?: string[] }): Promise<Document[]> {
+    const docs = Array.from(this.documents.values());
+    return docs.filter(doc => {
+      // Basic text search
+      const matchesQuery = !query || 
+        doc.title.toLowerCase().includes(query.toLowerCase()) ||
+        (doc.content && doc.content.toLowerCase().includes(query.toLowerCase()));
+      
+      // Filter by type
+      const matchesType = !filters?.type || doc.type === filters.type;
+      
+      // Filter by tags
+      const matchesTags = !filters?.tags || 
+        filters.tags.some(tag => doc.tags?.includes(tag));
+      
+      return matchesQuery && matchesType && matchesTags;
+    });
+  }
+
+  async updateDocument(id: string, updates: Partial<InsertDocument>): Promise<void> {
+    const document = this.documents.get(id);
+    if (document) {
+      Object.assign(document, updates, { updatedAt: new Date() });
+      this.documents.set(id, document);
+    }
+  }
+
+  // Content Version methods
+  async createContentVersion(version: InsertContentVersion): Promise<ContentVersion> {
+    const id = randomUUID();
+    const newVersion: ContentVersion = {
+      id,
+      documentId: version.documentId,
+      version: version.version,
+      contentHash: version.contentHash,
+      content: version.content || null,
+      changeSummary: version.changeSummary || null,
+      createdAt: new Date()
+    };
+    this.contentVersions.set(id, newVersion);
+    return newVersion;
+  }
+
+  async getDocumentVersions(documentId: string): Promise<ContentVersion[]> {
+    return Array.from(this.contentVersions.values())
+      .filter(version => version.documentId === documentId)
+      .sort((a, b) => b.version - a.version);
+  }
+
+  // Extraction Job methods
+  async createExtractionJob(job: InsertExtractionJob): Promise<ExtractionJob> {
+    const id = randomUUID();
+    const newJob: ExtractionJob = {
+      id,
+      sourceId: job.sourceId,
+      jobId: job.jobId,
+      status: job.status,
+      startedAt: new Date(),
+      completedAt: job.completedAt || null,
+      documentsProcessed: job.documentsProcessed || 0,
+      errorMessage: job.errorMessage || null,
+      metadata: job.metadata || null
+    };
+    this.extractionJobs.set(id, newJob);
+    return newJob;
+  }
+
+  async getExtractionJob(jobId: string): Promise<ExtractionJob | undefined> {
+    return Array.from(this.extractionJobs.values()).find(job => job.jobId === jobId);
+  }
+
+  async updateExtractionJobStatus(jobId: string, status: string, metadata?: any): Promise<void> {
+    const job = Array.from(this.extractionJobs.values()).find(j => j.jobId === jobId);
+    if (job) {
+      job.status = status;
+      if (status === "completed" || status === "failed") {
+        job.completedAt = new Date();
+      }
+      if (metadata) {
+        job.metadata = { ...job.metadata, ...metadata };
+        if (metadata.documentsProcessed) {
+          job.documentsProcessed = metadata.documentsProcessed;
+        }
+        if (metadata.error) {
+          job.errorMessage = metadata.error;
+        }
+      }
+      this.extractionJobs.set(job.id, job);
+    }
+  }
+
+  async getActiveExtractionJobs(): Promise<ExtractionJob[]> {
+    return Array.from(this.extractionJobs.values())
+      .filter(job => job.status === "pending" || job.status === "running");
   }
 }
 
@@ -329,6 +532,172 @@ export class PostgresStorage implements IStorage {
       .from(sources)
       .where(eq(sources.queryId, queryId))
       .orderBy(desc(sources.relevanceScore));
+  }
+
+  // Data Source Management methods
+  async createDataSource(dataSource: InsertDataSource): Promise<DataSource> {
+    if (!db) throw new Error("Database not available");
+    const [newDataSource] = await db
+      .insert(dataSources)
+      .values(dataSource)
+      .returning();
+    return newDataSource;
+  }
+
+  async getAllDataSources(): Promise<DataSource[]> {
+    if (!db) throw new Error("Database not available");
+    return await db.select().from(dataSources);
+  }
+
+  async getDataSource(sourceId: string): Promise<DataSource | undefined> {
+    if (!db) throw new Error("Database not available");
+    const [dataSource] = await db
+      .select()
+      .from(dataSources)
+      .where(eq(dataSources.sourceId, sourceId));
+    return dataSource || undefined;
+  }
+
+  async updateDataSource(sourceId: string, updates: Partial<InsertDataSource>): Promise<void> {
+    if (!db) throw new Error("Database not available");
+    await db
+      .update(dataSources)
+      .set(updates)
+      .where(eq(dataSources.sourceId, sourceId));
+  }
+
+  async deleteDataSource(sourceId: string): Promise<void> {
+    if (!db) throw new Error("Database not available");
+    await db
+      .delete(dataSources)
+      .where(eq(dataSources.sourceId, sourceId));
+  }
+
+  // Document methods
+  async createDocument(document: InsertDocument): Promise<Document> {
+    if (!db) throw new Error("Database not available");
+    const [newDocument] = await db
+      .insert(documents)
+      .values(document)
+      .returning();
+    return newDocument;
+  }
+
+  async getDocument(id: string): Promise<Document | undefined> {
+    if (!db) throw new Error("Database not available");
+    const [document] = await db
+      .select()
+      .from(documents)
+      .where(eq(documents.id, id));
+    return document || undefined;
+  }
+
+  async getDocumentsBySource(sourceId: string): Promise<Document[]> {
+    if (!db) throw new Error("Database not available");
+    return await db
+      .select()
+      .from(documents)
+      .where(eq(documents.sourceId, sourceId));
+  }
+
+  async searchDocuments(query: string, filters?: { type?: string; tags?: string[] }): Promise<Document[]> {
+    if (!db) throw new Error("Database not available");
+    
+    // Basic implementation - can be enhanced with full-text search
+    let dbQuery = db.select().from(documents);
+    
+    // This is a simplified search - in production you'd want proper full-text search
+    const results = await dbQuery;
+    
+    return results.filter(doc => {
+      const matchesQuery = !query || 
+        doc.title.toLowerCase().includes(query.toLowerCase()) ||
+        (doc.content && doc.content.toLowerCase().includes(query.toLowerCase()));
+      
+      const matchesType = !filters?.type || doc.type === filters.type;
+      const matchesTags = !filters?.tags || 
+        filters.tags.some(tag => doc.tags?.includes(tag));
+      
+      return matchesQuery && matchesType && matchesTags;
+    });
+  }
+
+  async updateDocument(id: string, updates: Partial<InsertDocument>): Promise<void> {
+    if (!db) throw new Error("Database not available");
+    await db
+      .update(documents)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(documents.id, id));
+  }
+
+  // Content Version methods
+  async createContentVersion(version: InsertContentVersion): Promise<ContentVersion> {
+    if (!db) throw new Error("Database not available");
+    const [newVersion] = await db
+      .insert(contentVersions)
+      .values(version)
+      .returning();
+    return newVersion;
+  }
+
+  async getDocumentVersions(documentId: string): Promise<ContentVersion[]> {
+    if (!db) throw new Error("Database not available");
+    return await db
+      .select()
+      .from(contentVersions)
+      .where(eq(contentVersions.documentId, documentId))
+      .orderBy(desc(contentVersions.version));
+  }
+
+  // Extraction Job methods
+  async createExtractionJob(job: InsertExtractionJob): Promise<ExtractionJob> {
+    if (!db) throw new Error("Database not available");
+    const [newJob] = await db
+      .insert(extractionJobs)
+      .values(job)
+      .returning();
+    return newJob;
+  }
+
+  async getExtractionJob(jobId: string): Promise<ExtractionJob | undefined> {
+    if (!db) throw new Error("Database not available");
+    const [job] = await db
+      .select()
+      .from(extractionJobs)
+      .where(eq(extractionJobs.jobId, jobId));
+    return job || undefined;
+  }
+
+  async updateExtractionJobStatus(jobId: string, status: string, metadata?: any): Promise<void> {
+    if (!db) throw new Error("Database not available");
+    const updates: any = { status };
+    
+    if (status === "completed" || status === "failed") {
+      updates.completedAt = new Date();
+    }
+    
+    if (metadata) {
+      updates.metadata = metadata;
+      if (metadata.documentsProcessed) {
+        updates.documentsProcessed = metadata.documentsProcessed;
+      }
+      if (metadata.error) {
+        updates.errorMessage = metadata.error;
+      }
+    }
+    
+    await db
+      .update(extractionJobs)
+      .set(updates)
+      .where(eq(extractionJobs.jobId, jobId));
+  }
+
+  async getActiveExtractionJobs(): Promise<ExtractionJob[]> {
+    if (!db) throw new Error("Database not available");
+    return await db
+      .select()
+      .from(extractionJobs)
+      .where(sql`${extractionJobs.status} IN ('pending', 'running')`);
   }
 }
 

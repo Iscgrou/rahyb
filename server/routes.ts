@@ -8,6 +8,7 @@ import { authService } from "./services/auth-service";
 import { authenticateToken, optionalAuth, authRateLimit } from "./middleware/auth-middleware";
 import { z } from "zod";
 import { cacheManager } from "./services/cache-manager";
+import { dataSourceManager } from "./services/data-source-manager";
 
 // Input validation schemas
 const analysisStartSchema = z.object({
@@ -332,6 +333,67 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(500).json({
         error: 'خطا در بررسی توکن'
       });
+    }
+  });
+
+  // ===== DATA SOURCE MANAGEMENT ROUTES =====
+
+  // Initialize default sources and start data extraction
+  app.post("/api/sources/init", async (req, res) => {
+    try {
+      console.log("Initializing data sources...");
+      await dataSourceManager.initializeDefaultSources();
+      
+      // Start extraction for all sources
+      const jobId = await dataSourceManager.startExtractionJob();
+      
+      res.json({
+        success: true,
+        message: "منابع داده مقداردهی اولیه شد و استخراج آغاز گردید",
+        jobId
+      });
+    } catch (error) {
+      console.error('Initialize sources error:', error);
+      res.status(500).json({ error: 'خطا در مقداردهی اولیه منابع' });
+    }
+  });
+
+  // Get data source statistics
+  app.get("/api/sources/stats", async (req, res) => {
+    try {
+      const stats = await dataSourceManager.getDataStatistics();
+      res.json(stats);
+    } catch (error) {
+      console.error('Get source stats error:', error);
+      res.status(500).json({ error: 'خطا در دریافت آمار منابع' });
+    }
+  });
+
+  // Search documents
+  app.get("/api/documents/search", async (req, res) => {
+    try {
+      const { q: query = '', type, tags } = req.query;
+      const filters: any = {};
+      
+      if (type) filters.type = type as string;
+      if (tags) filters.tags = (tags as string).split(',');
+      
+      const documents = await dataSourceManager.searchDocuments(query as string, filters);
+      res.json(documents);
+    } catch (error) {
+      console.error('Document search error:', error);
+      res.status(500).json({ error: 'خطا در جستجوی اسناد' });
+    }
+  });
+
+  // Get extraction job status
+  app.get("/api/sources/jobs/:jobId", async (req, res) => {
+    try {
+      const status = await dataSourceManager.getJobStatus(req.params.jobId);
+      res.json(status);
+    } catch (error) {
+      console.error('Get job status error:', error);
+      res.status(500).json({ error: 'خطا در دریافت وضعیت کار' });
     }
   });
 
