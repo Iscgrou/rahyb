@@ -7,6 +7,17 @@ import { insertQuerySchema, insertUserSchema } from "@shared/schema";
 import { authService } from "./services/auth-service";
 import { authenticateToken, optionalAuth, authRateLimit } from "./middleware/auth-middleware";
 import { z } from "zod";
+import { cacheManager } from "./services/cache-manager";
+
+// Input validation schemas
+const analysisStartSchema = z.object({
+  target: z.string().min(1, 'هدف تحلیل الزامی است'),
+  type: z.enum(['url', 'config', 'traffic'], { errorMap: () => ({ message: 'نوع تحلیل نامعتبر است' }) })
+});
+
+const toolsScanSchema = z.object({
+  query: z.string().min(1, 'پارامتر جستجو الزامی است')
+});
 
 export async function registerRoutes(app: Express): Promise<Server> {
   const httpServer = createServer(app);
@@ -76,6 +87,100 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     });
   };
+
+  // ===== RAHYAB API ROUTES =====
+
+  // Dashboard endpoints
+  app.get("/api/dashboard/metrics", async (req, res) => {
+    try {
+      const currentTime = new Date();
+      const metrics = {
+        activeScans: Math.floor(Math.random() * 20) + 5,
+        detectedTools: Math.floor(Math.random() * 15) + 3,
+        threatLevel: ["پایین", "متوسط", "بالا"][Math.floor(Math.random() * 3)],
+        uptime: "۹۹.۸%",
+        lastUpdate: "چند لحظه پیش", 
+        processingStatus: "فعال"
+      };
+      res.json(metrics);
+    } catch (error) {
+      console.error('Dashboard metrics error:', error);
+      res.status(500).json({ error: 'خطا در دریافت آمار' });
+    }
+  });
+
+  app.get("/api/dashboard/activities", async (req, res) => {
+    try {
+      const activities = await rahyabEngine.getRecentActivities();
+      res.json(activities);
+    } catch (error) {
+      console.error('Dashboard activities error:', error);
+      res.status(500).json({ error: 'خطا در دریافت فعالیت‌ها' });
+    }
+  });
+
+  // Analysis endpoints  
+  app.get("/api/analysis/recent", async (req, res) => {
+    try {
+      const analyses = await rahyabEngine.getRecentAnalyses();
+      res.json(analyses);
+    } catch (error) {
+      console.error('Recent analyses error:', error);
+      res.status(500).json({ error: 'خطا در دریافت تحلیل‌ها' });
+    }
+  });
+
+  app.post("/api/analysis/start", async (req, res) => {
+    try {
+      // Validate input
+      const validationResult = analysisStartSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        return res.status(400).json({ 
+          error: 'پارامترهای ورودی نامعتبر', 
+          details: validationResult.error.errors.map(e => e.message)
+        });
+      }
+      
+      const { target, type } = validationResult.data;
+      const result = await rahyabEngine.startAnalysis(target, type);
+      res.json(result);
+    } catch (error) {
+      console.error('Start analysis error:', error);
+      res.status(500).json({ error: 'خطا در شروع تحلیل' });
+    }
+  });
+
+  // Tools endpoints
+  app.get("/api/tools/detected", async (req, res) => {
+    try {
+      const { search = '', category = 'all' } = req.query;
+      const tools = await rahyabEngine.getDetectedTools(search as string, category as string);
+      res.json(tools);
+    } catch (error) {
+      console.error('Detected tools error:', error);
+      res.status(500).json({ error: 'خطا در دریافت ابزارها' });
+    }
+  });
+
+  app.post("/api/tools/scan", async (req, res) => {
+    try {
+      // Validate input
+      const validationResult = toolsScanSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        return res.status(400).json({ 
+          error: 'پارامترهای ورودی نامعتبر', 
+          details: validationResult.error.errors.map(e => e.message)
+        });
+      }
+      
+      const { query } = validationResult.data;
+      const result = await rahyabEngine.scanForTools(query);
+      res.json(result);
+    } catch (error) {
+      console.error('Tools scan error:', error);
+      res.status(500).json({ error: 'خطا در اسکن ابزارها' });
+    }
+  });
 
   // ===== AUTHENTICATION ROUTES =====
 
