@@ -6,9 +6,15 @@ import {
   QueryResult, 
   Source, 
   InsertSource,
-  ProcessingPhase 
+  ProcessingPhase,
+  users,
+  queries,
+  queryResults,
+  sources
 } from "@shared/schema";
 import { randomUUID } from "crypto";
+import { db } from "./db";
+import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
   // User methods
@@ -152,4 +158,127 @@ export class MemStorage implements IStorage {
   }
 }
 
-export const storage = new MemStorage();
+export class PostgresStorage implements IStorage {
+  async getUser(id: string): Promise<User | undefined> {
+    if (!db) throw new Error("Database not available");
+    const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user || undefined;
+  }
+
+  async getUserByUsername(username: string): Promise<User | undefined> {
+    if (!db) throw new Error("Database not available");
+    const [user] = await db.select().from(users).where(eq(users.username, username));
+    return user || undefined;
+  }
+
+  async createUser(insertUser: InsertUser): Promise<User> {
+    if (!db) throw new Error("Database not available");
+    const [user] = await db
+      .insert(users)
+      .values(insertUser)
+      .returning();
+    return user;
+  }
+
+  async createQuery(insertQuery: InsertQuery): Promise<Query> {
+    if (!db) throw new Error("Database not available");
+    const [query] = await db
+      .insert(queries)
+      .values({
+        content: insertQuery.content,
+        searchLevel: insertQuery.searchLevel,
+        adversarialMode: insertQuery.adversarialMode,
+        deepSearch: insertQuery.deepSearch,
+        userId: null, // Set to null for now
+      })
+      .returning();
+    return query;
+  }
+
+  async getQuery(id: string): Promise<Query | undefined> {
+    if (!db) throw new Error("Database not available");
+    const [query] = await db.select().from(queries).where(eq(queries.id, id));
+    return query || undefined;
+  }
+
+  async getAllQueries(): Promise<Query[]> {
+    if (!db) throw new Error("Database not available");
+    return await db
+      .select()
+      .from(queries)
+      .orderBy(desc(queries.createdAt));
+  }
+
+  async updateQueryStatus(id: string, status: string): Promise<void> {
+    if (!db) throw new Error("Database not available");
+    const updateData: { status: string; completedAt?: Date } = { status };
+    if (status === "completed") {
+      updateData.completedAt = new Date();
+    }
+    await db
+      .update(queries)
+      .set(updateData)
+      .where(eq(queries.id, id));
+  }
+
+  async createQueryResult(queryId: string, result: {
+    executiveSummary: string;
+    engineeredSolution: any;
+    evidenceDossier: any;
+    redTeamAnalysis: any;
+    visualData: any;
+    processingPhases: ProcessingPhase[];
+  }): Promise<QueryResult> {
+    if (!db) throw new Error("Database not available");
+    const [queryResult] = await db
+      .insert(queryResults)
+      .values({
+        queryId,
+        executiveSummary: result.executiveSummary,
+        engineeredSolution: result.engineeredSolution,
+        evidenceDossier: result.evidenceDossier,
+        redTeamAnalysis: result.redTeamAnalysis,
+        visualData: result.visualData,
+        processingPhases: result.processingPhases,
+      })
+      .returning();
+    return queryResult;
+  }
+
+  async getQueryResult(queryId: string): Promise<QueryResult | undefined> {
+    if (!db) throw new Error("Database not available");
+    const [result] = await db
+      .select()
+      .from(queryResults)
+      .where(eq(queryResults.queryId, queryId));
+    return result || undefined;
+  }
+
+  async createSource(insertSource: InsertSource): Promise<Source> {
+    if (!db) throw new Error("Database not available");
+    const [source] = await db
+      .insert(sources)
+      .values({
+        queryId: insertSource.queryId,
+        url: insertSource.url,
+        title: insertSource.title,
+        summary: insertSource.summary,
+        relevanceScore: insertSource.relevanceScore,
+        isVerified: insertSource.isVerified,
+      })
+      .returning();
+    return source;
+  }
+
+  async getQuerySources(queryId: string): Promise<Source[]> {
+    if (!db) throw new Error("Database not available");
+    return await db
+      .select()
+      .from(sources)
+      .where(eq(sources.queryId, queryId))
+      .orderBy(desc(sources.relevanceScore));
+  }
+}
+
+// Export storage instance based on environment
+export const storage = process.env.DATABASE_URL ? new PostgresStorage() : new MemStorage();
