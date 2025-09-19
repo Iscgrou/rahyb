@@ -64,10 +64,13 @@ export class MemStorage implements IStorage {
   async createQuery(insertQuery: InsertQuery): Promise<Query> {
     const id = randomUUID();
     const query: Query = {
-      ...insertQuery,
       id,
       userId: null, // Set to null for now, implement user system later
+      content: insertQuery.content,
       status: "pending",
+      searchLevel: insertQuery.searchLevel ?? "deep",
+      adversarialMode: insertQuery.adversarialMode ?? true,
+      deepSearch: insertQuery.deepSearch ?? true,
       createdAt: new Date(),
       completedAt: null,
     };
@@ -129,8 +132,13 @@ export class MemStorage implements IStorage {
   async createSource(insertSource: InsertSource): Promise<Source> {
     const id = randomUUID();
     const source: Source = {
-      ...insertSource,
       id,
+      queryId: insertSource.queryId,
+      url: insertSource.url,
+      title: insertSource.title ?? null,
+      summary: insertSource.summary ?? null,
+      relevanceScore: insertSource.relevanceScore ?? null,
+      isVerified: insertSource.isVerified ?? null,
       discoveredAt: new Date(),
     };
     this.sources.set(id, source);
