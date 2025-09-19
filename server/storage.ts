@@ -19,6 +19,7 @@ import { eq, desc } from "drizzle-orm";
 export interface IStorage {
   // User methods
   getUser(id: string): Promise<User | undefined>;
+  getUserById(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
 
@@ -50,7 +51,27 @@ export class MemStorage implements IStorage {
   private queryResults: Map<string, QueryResult> = new Map();
   private sources: Map<string, Source> = new Map();
 
+  constructor() {
+    // Create default user mgr/8679 synchronously
+    this.initDefaultUser();
+  }
+
+  private initDefaultUser() {
+    // Simple hash for default user - not async
+    const defaultUser: User = {
+      id: 'default-mgr-user',
+      username: 'mgr',
+      password: '$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LeaGGaKJL/HCZE7EK' // Pre-hashed '8679'
+    };
+    
+    this.users.set(defaultUser.id, defaultUser);
+  }
+
   async getUser(id: string): Promise<User | undefined> {
+    return this.users.get(id);
+  }
+
+  async getUserById(id: string): Promise<User | undefined> {
     return this.users.get(id);
   }
 
@@ -159,7 +180,38 @@ export class MemStorage implements IStorage {
 }
 
 export class PostgresStorage implements IStorage {
+  constructor() {
+    // Initialize default user for PostgreSQL
+    this.initDefaultUser();
+  }
+
+  private async initDefaultUser() {
+    try {
+      if (!db) return;
+      
+      // Check if default user exists
+      const [existingUser] = await db.select().from(users).where(eq(users.username, 'mgr'));
+      
+      if (!existingUser) {
+        // Create default user mgr/8679
+        await db.insert(users).values({
+          id: 'default-mgr-user',
+          username: 'mgr',
+          password: '$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LeaGGaKJL/HCZE7EK' // Pre-hashed '8679'
+        });
+      }
+    } catch (error) {
+      console.log('Default user initialization skipped (database not ready)');
+    }
+  }
+
   async getUser(id: string): Promise<User | undefined> {
+    if (!db) throw new Error("Database not available");
+    const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user || undefined;
+  }
+
+  async getUserById(id: string): Promise<User | undefined> {
     if (!db) throw new Error("Database not available");
     const [user] = await db.select().from(users).where(eq(users.id, id));
     return user || undefined;

@@ -85,3 +85,34 @@ export interface QueryData {
   }>;
   processingPhases: ProcessingPhase[];
 }
+
+// Authentication Types
+export interface User {
+  id: string;
+  username: string;
+}
+
+export interface AuthTokens {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  user: User;
+}
+
+export interface AuthResult {
+  success: boolean;
+  user?: User;
+  tokens?: AuthTokens;
+  error?: string;
+}
+
+export interface LoginForm {
+  username: string;
+  password: string;
+}
+
+export interface RegisterForm {
+  username: string;
+  password: string;
+  confirmPassword: string;
+}
