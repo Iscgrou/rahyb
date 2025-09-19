@@ -1,8 +1,6 @@
 import { storage } from "../storage";
 import { DataSource, InsertDataSource } from "@shared/schema";
 import { GitHubConnector } from "./connectors/github-connector";
-import { DocsConnector } from "./connectors/docs-connector";
-import { SocialConnector } from "./connectors/social-connector";
 
 // Default data sources from user requirements
 const DEFAULT_SOURCES: InsertDataSource[] = [
@@ -250,14 +248,10 @@ const DEFAULT_SOURCES: InsertDataSource[] = [
 
 export class DataSourceManager {
   private githubConnector: GitHubConnector;
-  private docsConnector: DocsConnector;
-  private socialConnector: SocialConnector;
   private processingJobs: Map<string, boolean> = new Map();
 
   constructor() {
     this.githubConnector = new GitHubConnector();
-    this.docsConnector = new DocsConnector();
-    this.socialConnector = new SocialConnector();
   }
 
   /**
@@ -373,9 +367,9 @@ export class DataSourceManager {
         case "github":
           return await this.githubConnector.extractFromRepository(source);
         case "docs":
-          return await this.docsConnector.extractFromWebsite(source);
         case "social":
-          return await this.socialConnector.extractFromSocialMedia(source);
+          console.log(`Source type ${source.type} not yet implemented for ${source.name}`);
+          return 0;
         default:
           console.warn(`Unknown source type: ${source.type}`);
           return 0;

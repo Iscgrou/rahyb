@@ -1,4 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, queryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -14,7 +16,9 @@ import {
   Target,
   Zap,
   Eye,
-  Lock
+  Lock,
+  RefreshCw,
+  Download
 } from "lucide-react";
 
 interface DashboardMetrics {
@@ -27,6 +31,8 @@ interface DashboardMetrics {
 }
 
 const Dashboard = () => {
+  const { toast } = useToast();
+  
   // Fetch dashboard metrics
   const { data: metrics, isLoading } = useQuery<DashboardMetrics>({
     queryKey: ['/api/dashboard/metrics'],
@@ -37,6 +43,37 @@ const Dashboard = () => {
   const { data: activities } = useQuery({
     queryKey: ['/api/dashboard/activities'],
     refetchInterval: 60000, // Update every minute
+  });
+  
+  // Fetch data sources statistics
+  const { data: sourceStats } = useQuery({
+    queryKey: ['/api/sources/stats'],
+    refetchInterval: 120000, // Update every 2 minutes
+  });
+  
+  // Data refresh mutation
+  const refreshDataMutation = useMutation({
+    mutationFn: () => apiRequest('/api/sources/init', {
+      method: 'POST',
+      body: JSON.stringify({})
+    }),
+    onSuccess: (data) => {
+      toast({
+        title: 'بروزرسانی داده‌ها آغاز شد',
+        description: `استخراج جدیدترین داده‌ها شروع شد. Job ID: ${data.jobId.slice(-8)}`,
+      });
+      // Refresh all queries
+      queryClient.invalidateQueries({ queryKey: ['/api/dashboard/metrics'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/sources/stats'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/analysis/recent'] });
+    },
+    onError: (error) => {
+      toast({
+        title: 'خطا در بروزرسانی داده‌ها',
+        description: error instanceof Error ? error.message : 'خطای نامشخص',
+        variant: 'destructive'
+      });
+    }
   });
 
   // Mock data for now
@@ -205,6 +242,64 @@ const Dashboard = () => {
         </Card>
       </div>
 
+      {/* Data Sources Status */}
+      {sourceStats && (
+        <Card className="bg-gradient-to-br from-emerald-500 to-emerald-600 text-white">
+          <CardHeader>
+            <CardTitle className="flex items-center justify-between">
+              <span className="flex items-center space-x-2 space-x-reverse">
+                <Download className="w-5 h-5" />
+                <span>وضعیت منابع داده</span>
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => refreshDataMutation.mutate()}
+                disabled={refreshDataMutation.isPending}
+                className="text-emerald-100 hover:bg-emerald-400/20"
+                data-testid="button-refresh-data"
+              >
+                {refreshDataMutation.isPending ? (
+                  <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+                ) : (
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                )}
+                {refreshDataMutation.isPending ? 'در حال بروزرسانی...' : 'بروزرسانی داده‌ها'}
+              </Button>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-3 gap-4 text-center">
+              <div>
+                <div className="text-2xl font-bold">{sourceStats.totalSources || 0}</div>
+                <div className="text-xs text-emerald-100">کل منابع</div>
+              </div>
+              <div>
+                <div className="text-2xl font-bold">{sourceStats.enabledSources || 0}</div>
+                <div className="text-xs text-emerald-100">منابع فعال</div>
+              </div>
+              <div>
+                <div className="text-2xl font-bold">{sourceStats.activeJobs || 0}</div>
+                <div className="text-xs text-emerald-100">کار در حال انجام</div>
+              </div>
+            </div>
+            {sourceStats.lastUpdateTimes && sourceStats.lastUpdateTimes.length > 0 && (
+              <div className="mt-4 pt-4 border-t border-emerald-400/30">
+                <div className="text-xs text-emerald-100 mb-2">آخرین به‌روزرسانی‌ها:</div>
+                <div className="space-y-1">
+                  {sourceStats.lastUpdateTimes.slice(0, 3).map((source: any, idx: number) => (
+                    <div key={idx} className="flex justify-between text-xs text-emerald-100">
+                      <span>{source.name}</span>
+                      <span>{new Date(source.lastProcessed).toLocaleTimeString('fa-IR')}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Action Buttons */}
       <div className="flex flex-wrap gap-4">
         <Button className="flex items-center space-x-2 space-x-reverse" data-testid="button-start-scan">
@@ -216,8 +311,22 @@ const Dashboard = () => {
           <span>مشاهده گزارش‌ها</span>
         </Button>
         <Button variant="outline" className="flex items-center space-x-2 space-x-reverse" data-testid="button-security-settings">
-          <Lock className="w-4 h-4" />
+          <Lock className="w-4 w-4" />
           <span>تنظیمات امنیتی</span>
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => refreshDataMutation.mutate()}
+          disabled={refreshDataMutation.isPending}
+          className="flex items-center space-x-2 space-x-reverse"
+          data-testid="button-manual-refresh"
+        >
+          {refreshDataMutation.isPending ? (
+            <RefreshCw className="h-4 w-4 animate-spin" />
+          ) : (
+            <RefreshCw className="h-4 w-4" />
+          )}
+          <span>{refreshDataMutation.isPending ? 'در حال بروزرسانی...' : 'بروزرسانی دستی'}</span>
         </Button>
       </div>
     </div>

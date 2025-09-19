@@ -128,23 +128,24 @@ export class GitHubConnector {
     }
 
     let documentsCount = 0;
-    const strategy = source.metadata?.extractReleases ? 'github_full' : 'github_basic';
+    const metadata = source.metadata as any || {};
+    const strategy = metadata.extractReleases ? 'github_full' : 'github_basic';
     
     try {
       // Extract releases
-      if (strategy === 'github_full' || source.metadata?.extractReleases) {
+      if (strategy === 'github_full' || metadata.extractReleases) {
         const releasesCount = await this.extractReleases(source);
         documentsCount += releasesCount;
       }
 
       // Extract issues
-      if (strategy === 'github_full' && source.metadata?.extractIssues) {
+      if (strategy === 'github_full' && metadata.extractIssues) {
         const issuesCount = await this.extractIssues(source);
         documentsCount += issuesCount;
       }
 
       // Extract discussions
-      if (strategy === 'github_full' && source.metadata?.extractDiscussions) {
+      if (strategy === 'github_full' && metadata.extractDiscussions) {
         const discussionsCount = await this.extractDiscussions(source);
         documentsCount += discussionsCount;
       }
@@ -157,7 +158,8 @@ export class GitHubConnector {
   }
 
   private async extractReleases(source: DataSource): Promise<number> {
-    const maxReleases = source.metadata?.extractReleases || 3;
+    const metadata = source.metadata as any || {};
+    const maxReleases = metadata.extractReleases || 3;
     const url = `${this.apiBaseUrl}/repos/${source.repoOwner}/${source.repoName}/releases?per_page=${maxReleases}`;
     
     try {
